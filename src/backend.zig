@@ -54,10 +54,19 @@ pub const Shared = struct {
 
     outbox: std.ArrayList(Outbound) = .empty,
     quit: bool = false,
+    cancel: std.atomic.Value(bool) = .init(false),
 
     wake_ctx: ?*anyopaque = null,
     wake_fn: ?*const fn (*anyopaque) void = null,
     wake_thread: ?std.Thread = null,
+
+    pub fn requestStop(self: *Shared) void {
+        self.mutex.lock();
+        self.quit = true;
+        self.cancel.store(true, .release);
+        self.mutex.unlock();
+        http.cancelActive();
+    }
 
     pub fn deinit(self: *Shared) void {
         model.freeParticles(self.gpa, &self.particles);
@@ -338,23 +347,32 @@ fn nowNs(io: Io) i128 {
 
 fn wakeMain(shared: *Shared) void {
     while (true) {
-        var quit = false;
         var playing = false;
         {
             shared.mutex.lock();
-            quit = shared.quit;
+            const quit = shared.quit;
             playing = shared.connected and !shared.playback.paused;
             shared.mutex.unlock();
+            if (quit) break;
         }
-        if (quit) break;
         shared.invokeWake();
-        const sleep_ms: i64 = if (playing) 16 else 150;
-        Io.sleep(shared.io, Io.Duration.fromMilliseconds(sleep_ms), .awake) catch {};
+        const interval_ms: i64 = if (playing) 16 else 150;
+        var slept: i64 = 0;
+        while (slept < interval_ms) {
+            const chunk: i64 = @min(interval_ms - slept, 15);
+            Io.sleep(shared.io, Io.Duration.fromMilliseconds(chunk), .awake) catch {};
+            slept += chunk;
+            shared.mutex.lock();
+            const quit = shared.quit;
+            shared.mutex.unlock();
+            if (quit) return;
+        }
     }
 }
 
 fn workerMain(shared: *Shared) void {
     var client = http.HttpClient.init(shared.gpa, shared.io);
+    client.cancel = &shared.cancel;
     defer client.deinit();
     while (true) {
         {
@@ -364,7 +382,13 @@ fn workerMain(shared: *Shared) void {
             if (quit) break;
         }
         workerCycle(shared, &client);
-        Io.sleep(shared.io, Io.Duration.fromMilliseconds(120), .awake) catch {};
+        var slept: i64 = 0;
+        while (slept < 120) {
+            if (shared.cancel.load(.acquire)) return;
+            const chunk: i64 = @min(120 - slept, 20);
+            Io.sleep(shared.io, Io.Duration.fromMilliseconds(chunk), .awake) catch {};
+            slept += chunk;
+        }
     }
 }
 

@@ -31,6 +31,7 @@ var queue_mutex: SpinMutex = .{};
 var game_pid: std.atomic.Value(u32) = .init(0);
 var hook_thread: ?std.Thread = null;
 var thread_id: std.atomic.Value(u32) = .init(0);
+var stop_requested: std.atomic.Value(bool) = .init(false);
 var started = false;
 var wake_ctx: ?*anyopaque = null;
 var wake_fn: ?*const fn (*anyopaque) void = null;
@@ -81,13 +82,20 @@ pub fn setGamePid(pid: u64) void {
 
 pub fn start() void {
     if (builtin.os.tag != .windows or started) return;
+    stop_requested.store(false, .release);
     started = true;
-    hook_thread = std.Thread.spawn(.{}, hookThreadMain, .{}) catch null;
+    hook_thread = std.Thread.spawn(.{}, hookThreadMain, .{}) catch blk: {
+        started = false;
+        break :blk null;
+    };
 }
 
 pub fn stop() void {
     if (builtin.os.tag != .windows or !started) return;
     started = false;
+    // Signal through the atomic flag as well as WM_QUIT: PostThreadMessageW can be
+    // dropped if the hook thread has not created its message queue yet.
+    stop_requested.store(true, .release);
     const tid = thread_id.load(.acquire);
     if (tid != 0) {
         _ = PostThreadMessageW(tid, 0x0012, 0, 0);
@@ -124,7 +132,8 @@ extern "user32" fn SetWindowsHookExW(
 ) callconv(.winapi) ?*anyopaque;
 extern "user32" fn UnhookWindowsHookEx(hhk: ?*anyopaque) callconv(.winapi) c_int;
 extern "user32" fn CallNextHookEx(hhk: ?*anyopaque, n_code: c_int, w_param: usize, l_param: isize) callconv(.winapi) isize;
-extern "user32" fn GetMessageW(msg: *MSG, hwnd: ?*anyopaque, min: u32, max: u32) callconv(.winapi) i32;
+extern "user32" fn PeekMessageW(msg: *MSG, hwnd: ?*anyopaque, min: u32, max: u32, remove: u32) callconv(.winapi) c_int;
+extern "user32" fn MsgWaitForMultipleObjectsEx(n_count: u32, handles: ?*const anyopaque, timeout_ms: u32, wake_mask: u32, flags: u32) callconv(.winapi) u32;
 extern "user32" fn PostThreadMessageW(id_thread: u32, msg: u32, w_param: usize, l_param: isize) callconv(.winapi) c_int;
 extern "user32" fn GetForegroundWindow() callconv(.winapi) ?*anyopaque;
 extern "user32" fn GetWindowThreadProcessId(hwnd: ?*anyopaque, pid: *u32) callconv(.winapi) u32;
@@ -170,9 +179,24 @@ fn hookProc(n_code: c_int, w_param: usize, l_param: isize) callconv(.winapi) isi
 }
 
 fn hookThreadMain() void {
+    var msg: MSG = undefined;
+    // Create the message queue before publishing the thread id so WM_QUIT from
+    // stop() cannot be lost.
+    _ = PeekMessageW(&msg, null, 0, 0, 0);
     thread_id.store(GetCurrentThreadId(), .release);
     const hook = SetWindowsHookExW(13, &hookProc, GetModuleHandleW(null), 0) orelse return;
     defer _ = UnhookWindowsHookEx(hook);
-    var msg: MSG = undefined;
-    while (GetMessageW(&msg, null, 0, 0) > 0) {}
+
+    const PM_REMOVE = 1;
+    const QS_ALLINPUT = 0x04FF;
+    const MWMO_INPUTAVAILABLE = 0x0004;
+    while (!stop_requested.load(.acquire)) {
+        while (PeekMessageW(&msg, null, 0, 0, PM_REMOVE) != 0) {
+            if (msg.message == 0x0012) return;
+        }
+        if (stop_requested.load(.acquire)) break;
+        // Pump low-level hook callbacks immediately on input, and fall back to
+        // a short timeout so a missed WM_QUIT still exits promptly.
+        _ = MsgWaitForMultipleObjectsEx(0, null, 25, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+    }
 }

@@ -214,11 +214,9 @@ pub const App = struct {
     }
 
     pub fn deinit(self: *App) void {
-        {
-            self.shared.mutex.lock();
-            self.shared.quit = true;
-            self.shared.mutex.unlock();
-        }
+        // Signal cancellation before joining so in-flight HTTP requests and
+        // background sleeps exit as quickly as possible.
+        self.shared.requestStop();
         if (self.worker) |t| t.join();
         if (self.shared.wake_thread) |t| t.join();
 

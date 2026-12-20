@@ -4,6 +4,18 @@ const builtin = @import("builtin");
 
 const buf_size = 32 * 1024;
 
+const SpinMutex = struct {
+    locked: std.atomic.Value(bool) = .init(false),
+
+    fn lock(self: *SpinMutex) void {
+        while (self.locked.swap(true, .acquire)) std.atomic.spinLoopHint();
+    }
+
+    fn unlock(self: *SpinMutex) void {
+        self.locked.store(false, .release);
+    }
+};
+
 const WinSocket = if (builtin.os.tag == .windows) struct {
     const ws2_32 = struct {
         const SOCKET = usize;
@@ -11,9 +23,21 @@ const WinSocket = if (builtin.os.tag == .windows) struct {
         const AF_INET = 2;
         const SOCK_STREAM = 1;
         const IPPROTO_TCP = 6;
+        const SOL_SOCKET = 0xFFFF;
+        const SO_ERROR = 0x1007;
+        const SO_RCVTIMEO = 0x1006;
+        const SO_SNDTIMEO = 0x1005;
+        const FIONBIO: i32 = @bitCast(@as(u32, 0x8004667E));
+        const WSAEWOULDBLOCK = 10035;
+        const WSAEINPROGRESS = 10036;
         extern "ws2_32" fn WSAStartup(wVersionRequested: u16, lpWSAData: *anyopaque) callconv(.winapi) c_int;
         extern "ws2_32" fn WSACleanup() callconv(.winapi) c_int;
+        extern "ws2_32" fn WSAGetLastError() callconv(.winapi) c_int;
         extern "ws2_32" fn socket(af: c_int, sock_type: c_int, protocol: c_int) callconv(.winapi) SOCKET;
+        extern "ws2_32" fn setsockopt(s: SOCKET, level: c_int, optname: c_int, optval: *const anyopaque, optlen: c_int) callconv(.winapi) c_int;
+        extern "ws2_32" fn getsockopt(s: SOCKET, level: c_int, optname: c_int, optval: *anyopaque, optlen: *c_int) callconv(.winapi) c_int;
+        extern "ws2_32" fn ioctlsocket(s: SOCKET, cmd: i32, argp: *u32) callconv(.winapi) c_int;
+        extern "ws2_32" fn select(nfds: c_int, readfds: ?*fd_set, writefds: ?*fd_set, exceptfds: ?*fd_set, timeout: ?*timeval) callconv(.winapi) c_int;
         extern "ws2_32" fn connect(s: SOCKET, name: *const sockaddr_in, namelen: c_int) callconv(.winapi) c_int;
         extern "ws2_32" fn send(s: SOCKET, buf: [*]const u8, len: c_int, flags: c_int) callconv(.winapi) c_int;
         extern "ws2_32" fn recv(s: SOCKET, buf: [*]u8, len: c_int, flags: c_int) callconv(.winapi) c_int;
@@ -27,13 +51,44 @@ const WinSocket = if (builtin.os.tag == .windows) struct {
         zero: [8]u8,
     };
 
+    const fd_set = extern struct {
+        fd_count: u32,
+        fd_array: [64]ws2_32.SOCKET,
+    };
+
+    const timeval = extern struct {
+        tv_sec: c_long,
+        tv_usec: c_long,
+    };
+
     handle: ws2_32.SOCKET,
+    closed: std.atomic.Value(bool),
     reader: Io.Reader,
     writer: Io.Writer,
     read_buf: []u8,
     write_buf: []u8,
 
-    fn open(read_buf: []u8, write_buf: []u8, host: []const u8, port: u16) !WinSocket {
+    var active_mutex: SpinMutex = .{};
+    var active_socket: ?*WinSocket = null;
+
+    fn registerActive(self: *WinSocket) void {
+        active_mutex.lock();
+        active_socket = self;
+        active_mutex.unlock();
+    }
+
+    fn cancelActive() void {
+        active_mutex.lock();
+        if (active_socket) |s| {
+            if (!s.closed.swap(true, .acq_rel)) {
+                _ = ws2_32.closesocket(s.handle);
+            }
+        }
+        active_mutex.unlock();
+    }
+
+    fn open(read_buf: []u8, write_buf: []u8, host: []const u8, port: u16, cancel: ?*const std.atomic.Value(bool)) !WinSocket {
+        if (cancel) |flag| if (flag.load(.acquire)) return error.Cancelled;
         var wsa_data: [512]u8 align(8) = @splat(0);
         if (ws2_32.WSAStartup(0x0202, &wsa_data) != 0) return error.Unexpected;
         errdefer _ = ws2_32.WSACleanup();
@@ -54,10 +109,58 @@ const WinSocket = if (builtin.os.tag == .windows) struct {
             .addr = ip4.bytes,
             .zero = @splat(0),
         };
-        if (ws2_32.connect(handle, &sa, @sizeOf(sockaddr_in)) != 0) return error.ConnectionRefused;
+
+        // Windows can take ~2s to report a refused loopback connect. Use a
+        // non-blocking connect with a short, cancellable wait instead so the
+        // worker stays responsive and shutdown is not stuck in connect().
+        var nonblocking: u32 = 1;
+        if (ws2_32.ioctlsocket(handle, ws2_32.FIONBIO, &nonblocking) != 0) return error.Unexpected;
+        var connected = false;
+        if (ws2_32.connect(handle, &sa, @sizeOf(sockaddr_in)) == 0) {
+            connected = true;
+        } else {
+            const err = ws2_32.WSAGetLastError();
+            if (err != ws2_32.WSAEWOULDBLOCK and err != ws2_32.WSAEINPROGRESS) return error.ConnectionRefused;
+            const connect_timeout_ms: u32 = 300;
+            const step_ms: u32 = 20;
+            var waited: u32 = 0;
+            while (waited < connect_timeout_ms) {
+                if (cancel) |flag| if (flag.load(.acquire)) return error.Cancelled;
+                var wfds: fd_set = undefined;
+                wfds.fd_count = 1;
+                wfds.fd_array[0] = handle;
+                const step: u32 = @min(step_ms, connect_timeout_ms - waited);
+                var tv: timeval = .{ .tv_sec = 0, .tv_usec = @intCast(step * 1000) };
+                const sel = ws2_32.select(0, null, &wfds, null, &tv);
+                if (sel > 0) {
+                    var so_err: c_int = 0;
+                    var so_len: c_int = @sizeOf(c_int);
+                    if (ws2_32.getsockopt(handle, ws2_32.SOL_SOCKET, ws2_32.SO_ERROR, @ptrCast(&so_err), &so_len) != 0 or so_err != 0) {
+                        return error.ConnectionRefused;
+                    }
+                    connected = true;
+                    break;
+                } else if (sel < 0) {
+                    return error.ConnectionRefused;
+                }
+                waited += step;
+            }
+        }
+        if (!connected) return error.ConnectionRefused;
+
+        var blocking: u32 = 0;
+        if (ws2_32.ioctlsocket(handle, ws2_32.FIONBIO, &blocking) != 0) return error.Unexpected;
+
+        // Bound blocking socket calls so a frozen game or stalled replay API
+        // cannot keep the worker (and app shutdown) waiting indefinitely.
+        const timeout_ms: u32 = 800;
+        const optlen: c_int = @intCast(@sizeOf(u32));
+        _ = ws2_32.setsockopt(handle, ws2_32.SOL_SOCKET, ws2_32.SO_RCVTIMEO, @ptrCast(&timeout_ms), optlen);
+        _ = ws2_32.setsockopt(handle, ws2_32.SOL_SOCKET, ws2_32.SO_SNDTIMEO, @ptrCast(&timeout_ms), optlen);
 
         return .{
             .handle = handle,
+            .closed = .init(false),
             .reader = .{
                 .vtable = &.{ .stream = readStream },
                 .buffer = read_buf,
@@ -75,7 +178,11 @@ const WinSocket = if (builtin.os.tag == .windows) struct {
     }
 
     fn close(self: *WinSocket) void {
-        _ = ws2_32.closesocket(self.handle);
+        active_mutex.lock();
+        if (active_socket == self) active_socket = null;
+        const already_closed = self.closed.swap(true, .acq_rel);
+        active_mutex.unlock();
+        if (!already_closed) _ = ws2_32.closesocket(self.handle);
         _ = ws2_32.WSACleanup();
     }
 
@@ -121,6 +228,11 @@ const WinSocket = if (builtin.os.tag == .windows) struct {
     }
 } else struct {};
 
+/// Interrupt a blocking request in progress (used during app shutdown).
+pub fn cancelActive() void {
+    if (comptime builtin.os.tag == .windows) WinSocket.cancelActive();
+}
+
 pub const Response = struct {
     status: u16,
     body: []u8,
@@ -144,7 +256,7 @@ const Conn = struct {
     tls_read_buf: []u8,
     tls_write_buf: []u8,
 
-    fn create(allocator: std.mem.Allocator, io: Io, host: []const u8, port: u16) !*Conn {
+    fn create(allocator: std.mem.Allocator, io: Io, host: []const u8, port: u16, cancel: ?*const std.atomic.Value(bool)) !*Conn {
         const self = try allocator.create(Conn);
         errdefer allocator.destroy(self);
 
@@ -168,8 +280,10 @@ const Conn = struct {
         };
 
         if (comptime builtin.os.tag == .windows) {
-            self.win = try WinSocket.open(socket_read_buf, socket_write_buf, host, port);
+            self.win = try WinSocket.open(socket_read_buf, socket_write_buf, host, port, cancel);
+            self.win.registerActive();
         } else {
+            if (cancel) |flag| if (flag.load(.acquire)) return error.Cancelled;
             const addr = try Io.net.IpAddress.parse(host, port);
             const stream = try addr.connect(io, .{ .mode = .stream });
             self.stream = stream;
@@ -328,9 +442,15 @@ pub const HttpClient = struct {
     host: []const u8,
     port: u16,
     conn: ?*Conn = null,
+    cancel: ?*const std.atomic.Value(bool) = null,
 
     pub fn init(allocator: std.mem.Allocator, io: Io) HttpClient {
         return .{ .allocator = allocator, .io = io, .host = "127.0.0.1", .port = 2999 };
+    }
+
+    fn cancelled(self: *const HttpClient) bool {
+        if (self.cancel) |flag| return flag.load(.acquire);
+        return false;
     }
 
     pub fn deinit(self: *HttpClient) void {
@@ -345,22 +465,26 @@ pub const HttpClient = struct {
     }
 
     fn ensureConnected(self: *HttpClient) !*Conn {
+        if (self.cancelled()) return error.Cancelled;
         if (self.conn) |c| return c;
-        const c = try Conn.create(self.allocator, self.io, self.host, self.port);
+        const c = try Conn.create(self.allocator, self.io, self.host, self.port, self.cancel);
         self.conn = c;
         return c;
     }
 
     fn requestOnce(self: *HttpClient, method: []const u8, path: []const u8, body: ?[]const u8) !Response {
+        if (self.cancelled()) return error.Cancelled;
         const c = try self.ensureConnected();
+        if (self.cancelled()) return error.Cancelled;
         return c.request(method, path, body);
     }
 
     pub fn request(self: *HttpClient, method: []const u8, path: []const u8, body: ?[]const u8) !Response {
+        if (self.cancelled()) return error.Cancelled;
         const had_conn = self.conn != null;
         return self.requestOnce(method, path, body) catch |err| {
             self.disconnect();
-            if (!had_conn) return err;
+            if (!had_conn or self.cancelled()) return err;
             // Retry once with a fresh connection in case the pooled one was closed.
             return self.requestOnce(method, path, body) catch |err2| {
                 self.disconnect();
