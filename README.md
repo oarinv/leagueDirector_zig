@@ -4,7 +4,7 @@ A native Zig + dvui rewrite of League Director for League of Legends. It control
 
 ## Supported Languages
 
-The UI text is loaded from JSON files in `resources/lang/`. Switch languages from the top bar or the connect screen; the selected language is saved in the user config. The CJK font is bundled inside the executable, so no font installation is required.
+The UI text is loaded from JSON files in `resources/lang/`. Switch languages from the top bar or the connect screen; the selected language is saved in the user config. Language font subsets are included in `resources/fonts/`, and the combined CJK font is embedded in the executable, so no font installation is required.
 
 - Simplified Chinese: `resources/lang/zh.json`
 - English: `resources/lang/en.json`
