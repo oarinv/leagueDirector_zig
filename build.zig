@@ -21,6 +21,11 @@ pub fn build(b: *std.Build) !void {
     });
     if (target.result.os.tag == .windows) {
         mod.linkSystemLibrary("ws2_32", .{});
+        // 将图标资源编译进 Windows 可执行文件，使资源管理器显示程序图标。
+        mod.addWin32ResourceFile(.{
+            .file = b.path("resources/icon.rc"),
+            .include_paths = &.{b.path("resources")},
+        });
     }
 
     const exe = b.addExecutable(.{
