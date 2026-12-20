@@ -466,6 +466,28 @@ fn applyGameEnabled(app: *state.App, path: []const u8, enabled: bool) bool {
     return false;
 }
 
+pub fn languageDropdown(app: *state.App, id_extra: usize, opts: dvui.Options) void {
+    const entries = [_][]const u8{
+        i18n.t("simplified_chinese"),
+        i18n.t("english"),
+        i18n.t("korean"),
+        i18n.t("japanese"),
+        i18n.t("traditional_chinese"),
+    };
+    var choice = i18n.langIndex(i18n.currentLang());
+    var dd_opts = opts;
+    dd_opts.id_extra = id_extra;
+    if (dvui.dropdown(@src(), entries[0..], .{ .choice = &choice }, .{ .placeholder = i18n.t("simplified_chinese") }, dd_opts)) {
+        const lang = i18n.langFromIndex(choice);
+        if (lang != i18n.currentLang()) {
+            i18n.setLang(lang);
+            app.config.language = lang;
+            app.saveConfigNow();
+            dvui.currentWindow().title(i18n.t("league_director_zig_dvui"));
+        }
+    }
+}
+
 pub fn connectPanel(app: *state.App) void {
     var scroll = dvui.scrollArea(@src(), .{ .vertical = .auto, .horizontal = .none }, .{ .expand = .both });
     defer scroll.deinit();
@@ -483,16 +505,7 @@ pub fn connectPanel(app: *state.App) void {
         if (i18n.button(@src(), "view_replay_api_docs", .{}, .{ .id_extra = 2 })) {
             _ = dvui.openURL(.{ .url = "https://developer.riotgames.com/replay-apis.html" });
         }
-        {
-            const next_lang = i18n.nextLang();
-            const lang_label = i18n.t(i18n.langKey(next_lang));
-            if (i18n.button(@src(), lang_label, .{}, .{ .id_extra = 3 })) {
-                i18n.setLang(next_lang);
-                app.config.language = next_lang;
-                app.saveConfigNow();
-                dvui.currentWindow().title(i18n.t("league_director_zig_dvui"));
-            }
-        }
+        languageDropdown(app, 3, .{ .min_size_content = .{ .w = 110, .h = 0 } });
     }
     i18n.label(@src(), "first_make_sure_the_game_has_replay_api_enabled_using_the_ch", .{}, .{ .margin = .{ .y = 2 } });
     i18n.label(@src(), "after_enabling_start_a_replay_in_the_league_of_legends_clien", .{}, .{ .margin = .{ .y = 2 } });

@@ -64,17 +64,26 @@ fn mapFor(lang: Lang) *std.StringHashMapUnmanaged([]const u8) {
     };
 }
 
-pub fn nextLang() Lang {
-    const order = [_]Lang{ .zh, .en, .ko, .ja, .zh_hant };
-    for (order, 0..) |lang, i| {
-        if (lang == current) return order[(i + 1) % order.len];
+pub const all_langs = [_]Lang{ .zh, .en, .ko, .ja, .zh_hant };
+
+pub fn currentLang() Lang {
+    return current;
+}
+
+pub fn langFromIndex(index: usize) Lang {
+    return if (index < all_langs.len) all_langs[index] else .zh;
+}
+
+pub fn langIndex(lang: Lang) usize {
+    for (all_langs, 0..) |item, i| {
+        if (item == lang) return i;
     }
-    return .zh;
+    return 0;
 }
 
 pub fn langKey(lang: Lang) []const u8 {
     return switch (lang) {
-        .zh => "text",
+        .zh => "simplified_chinese",
         .en => "english",
         .ko => "korean",
         .ja => "japanese",

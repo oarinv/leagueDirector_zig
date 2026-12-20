@@ -14,8 +14,6 @@ The UI text is loaded from JSON files in `resources/lang/`. Switch languages fro
 
 ![Supported Languages](docs/languages.png)
 
-![League Director](docs/screenshot.png)
-
 ## Packaging (Windows)
 
 Run the packaging script to build the ReleaseSafe binary and create the distribution folder and zip package:

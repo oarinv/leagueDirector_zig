@@ -221,17 +221,8 @@ fn frame() !dvui.App.Result {
                         app.active_tab = i;
                     }
                 }
-                // Language switch (cycles through all configured languages).
-                {
-                    const next_lang = i18n.nextLang();
-                    const lang_label = i18n.t(i18n.langKey(next_lang));
-                    if (i18n.button(@src(), lang_label, .{}, .{ .id_extra = 900, .gravity_y = 0.5, .margin = .{ .x = 4 } })) {
-                        i18n.setLang(next_lang);
-                        app.config.language = next_lang;
-                        app.saveConfigNow();
-                        dvui.currentWindow().title(i18n.t("league_director_zig_dvui"));
-                    }
-                }
+                // Language dropdown.
+                panels.languageDropdown(app, 900, .{ .gravity_y = 0.5, .margin = .{ .x = 4 }, .min_size_content = .{ .w = 100, .h = 0 } });
                 // Connection indicator.
                 {
                     var status_box = dvui.box(@src(), .{ .dir = .horizontal }, .{ .gravity_x = 1.0, .gravity_y = 0.5 });
