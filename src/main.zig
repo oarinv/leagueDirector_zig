@@ -9,6 +9,7 @@ const actions = @import("actions.zig");
 const binding = @import("binding.zig");
 const model = @import("model.zig");
 const settings = @import("settings.zig");
+const hotkeys = @import("hotkeys.zig");
 
 const embedded_font = @embedFile("assets/NotoSansSC-Subset.otf");
 const window_icon_png = @embedFile("assets/icon.png");
@@ -92,8 +93,10 @@ fn init(win: *dvui.Window) !void {
     const app = &g_app.?;
     win.title(i18n.t("league_director_zig_dvui"));
     app.shared.setWake(win, &wakeWindow);
+    hotkeys.setWake(win, &wakeWindow);
     app.startWorker();
     app.shared.spawnWake();
+    hotkeys.start();
 }
 
 fn wakeWindow(ctx: *anyopaque) void {
@@ -103,6 +106,7 @@ fn wakeWindow(ctx: *anyopaque) void {
 
 fn deinit(win: *dvui.Window) void {
     _ = win;
+    hotkeys.stop();
     if (g_app) |*app| {
         app.deinit();
         g_app = null;
@@ -154,6 +158,17 @@ fn handleOverlayKeys(app: *state.App) void {
     }
 }
 
+fn handleGlobalHotkeys(app: *state.App) void {
+    if (app.capture_binding != null or app.prompt != null) return;
+    while (hotkeys.takeKey()) |raw| {
+        inline for (binding.actions, 0..) |a, i| {
+            if (app.config.bindings[i].matchesVk(raw.vk, raw.ctrl, raw.shift, raw.alt, raw.command)) {
+                actions.trigger(app, a.name);
+            }
+        }
+    }
+}
+
 fn handleGlobalKeys(app: *state.App) void {
     if (app.capture_binding != null or app.prompt != null) return;
     for (dvui.events()) |*e| {
@@ -185,6 +200,8 @@ fn frame() !dvui.App.Result {
     app.syncFrame(now);
 
     handleOverlayKeys(app);
+    hotkeys.setGamePid(if (app.connected) app.game.processID else 0);
+    handleGlobalHotkeys(app);
 
     {
         var root = dvui.box(@src(), .{ .dir = .vertical }, .{ .expand = .both, .style = .window, .background = true });

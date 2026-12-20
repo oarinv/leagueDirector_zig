@@ -104,7 +104,7 @@
   "view_replay_api_docs": "View Replay API Docs",
   "first_make_sure_the_game_has_replay_api_enabled_using_the_ch": "First make sure the game has replay API enabled using the checkbox next to the install directory.",
   "after_enabling_start_a_replay_in_the_league_of_legends_clien": "After enabling, start a replay in the League of Legends client and League Director will connect automatically.",
-  "detected_game_configs_supports_cn_default_path_c_rogram_file": "Detected game configs (supports CN default path C:\\\\rogram Files (x86)\\\\eagueOfLegends):",
+  "detected_game_configs_supports_cn_default_path_c_rogram_file": "Detected game configs (supports CN default path C:\\\\rogram Files (x86)\\\\LeagueOfLegends):",
   "no_league_of_legends_installation_detected_enter_the_game_cf": "No League of Legends installation detected. Enter the game.cfg path below.",
   "enable_replay_api": "Enable Replay API",
   "manually_add_game_cfg_path": "Manually add game.cfg path:",

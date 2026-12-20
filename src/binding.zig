@@ -59,19 +59,26 @@ pub const Binding = struct {
         return .{};
     }
 
-    pub fn matchesEvent(self: Binding, ke: dvui.Event.Key) bool {
+    fn matches(self: Binding, code: dvui.enums.Key, ctrl: bool, shift: bool, alt: bool, command: bool) bool {
         const bkey = self.key orelse return false;
-        if (bkey != ke.code) {
+        if (bkey != code) {
             // Shift+= produces the '+' key on many keyboard layouts.
-            if (!(bkey == .plus and ke.code == .equal and ke.mod.shift())) return false;
-        } else if (bkey == .plus) {
-            // Accept both dedicated plus key and Shift+=.
+            if (!(bkey == .plus and code == .equal and shift)) return false;
         }
-        if (self.ctrl != ke.mod.control()) return false;
-        if (self.alt != ke.mod.alt()) return false;
-        if (self.command != ke.mod.command()) return false;
-        if (bkey != .plus and self.shift != ke.mod.shift()) return false;
+        if (self.ctrl != ctrl) return false;
+        if (self.alt != alt) return false;
+        if (self.command != command) return false;
+        if (bkey != .plus and self.shift != shift) return false;
         return true;
+    }
+
+    pub fn matchesEvent(self: Binding, ke: dvui.Event.Key) bool {
+        return self.matches(ke.code, ke.mod.control(), ke.mod.shift(), ke.mod.alt(), ke.mod.command());
+    }
+
+    pub fn matchesVk(self: Binding, vk: u32, ctrl: bool, shift: bool, alt: bool, command: bool) bool {
+        const code = keyFromVk(vk, shift) orelse return false;
+        return self.matches(code, ctrl, shift, alt, command);
     }
 
     pub fn fromEvent(ke: dvui.Event.Key) ?Binding {
@@ -261,12 +268,64 @@ pub fn keyFromName(name: []const u8) ?dvui.enums.Key {
             }
         }
     }
+    // Round-trip names produced by keyName(), e.g. "Num+", "Num0", "F5", lowercase letters.
+    inline for (@typeInfo(Key).@"enum".field_names) |field_name| {
+        const k = @field(Key, field_name);
+        if (std.ascii.eqlIgnoreCase(name, keyName(k))) return k;
+    }
     var lower_buf: [64]u8 = undefined;
     if (name.len <= lower_buf.len) {
         const l = std.ascii.lowerString(&lower_buf, name);
         if (std.meta.stringToEnum(Key, l)) |k| return k;
     }
     return null;
+}
+
+/// Maps a Windows virtual-key code to the dvui key used by stored bindings.
+pub fn keyFromVk(vk: u32, shift: bool) ?dvui.enums.Key {
+    const Key = dvui.enums.Key;
+    const letters = [_]Key{ .a, .b, .c, .d, .e, .f, .g, .h, .i, .j, .k, .l, .m, .n, .o, .p, .q, .r, .s, .t, .u, .v, .w, .x, .y, .z };
+    const digits = [_]Key{ .zero, .one, .two, .three, .four, .five, .six, .seven, .eight, .nine };
+    const numpad = [_]Key{ .kp_0, .kp_1, .kp_2, .kp_3, .kp_4, .kp_5, .kp_6, .kp_7, .kp_8, .kp_9 };
+    const funcs = [_]Key{ .f1, .f2, .f3, .f4, .f5, .f6, .f7, .f8, .f9, .f10, .f11, .f12 };
+    if (vk >= 0x41 and vk <= 0x5A) return letters[vk - 0x41];
+    if (vk >= 0x30 and vk <= 0x39) return digits[vk - 0x30];
+    if (vk >= 0x60 and vk <= 0x69) return numpad[vk - 0x60];
+    if (vk >= 0x70 and vk <= 0x7B) return funcs[vk - 0x70];
+    return switch (vk) {
+        0x08 => .backspace,
+        0x09 => .tab,
+        0x0D => .enter,
+        0x1B => .escape,
+        0x20 => .space,
+        0x21 => .page_up,
+        0x22 => .page_down,
+        0x23 => .end,
+        0x24 => .home,
+        0x25 => .left,
+        0x26 => .up,
+        0x27 => .right,
+        0x28 => .down,
+        0x2D => .insert,
+        0x2E => .delete,
+        0x6A => .kp_multiply,
+        0x6B => .kp_add,
+        0x6D => .kp_subtract,
+        0x6E => .kp_decimal,
+        0x6F => .kp_divide,
+        0xBA => .semicolon,
+        0xBB => if (shift) .plus else .equal,
+        0xBC => .comma,
+        0xBD => .minus,
+        0xBE => .period,
+        0xBF => .slash,
+        0xC0 => .grave,
+        0xDB => .left_bracket,
+        0xDC => .backslash,
+        0xDD => .right_bracket,
+        0xDE => .apostrophe,
+        else => null,
+    };
 }
 
 pub const ActionDef = struct {
