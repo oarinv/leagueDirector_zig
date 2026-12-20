@@ -37,7 +37,7 @@ if (Test-Path $distDir) { Remove-Item $distDir -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $distDir | Out-Null
 
 Copy-Item $exe (Join-Path $distDir 'league-director.exe') -Force
-Copy-Item (Join-Path $root 'zig-out\bin\resources') (Join-Path $distDir 'resources') -Recurse -Force
+Copy-Item (Join-Path $root 'resources') (Join-Path $distDir 'resources') -Recurse -Force
 Copy-Item (Join-Path $root 'LICENSE') (Join-Path $distDir 'LICENSE') -Force
 Copy-Item (Join-Path $root 'README.md') (Join-Path $distDir 'README.md') -Force
 
