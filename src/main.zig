@@ -11,7 +11,7 @@ const model = @import("model.zig");
 const settings = @import("settings.zig");
 const hotkeys = @import("hotkeys.zig");
 
-const embedded_font = @embedFile("assets/NotoSansSC-Subset.otf");
+const embedded_font = @embedFile("assets/NotoSansCJK-Subset.otf");
 const window_icon_png = @embedFile("assets/icon.png");
 
 extern fn SDL_SetHint(name: [*:0]const u8, value: [*:0]const u8) c_int;
@@ -221,13 +221,13 @@ fn frame() !dvui.App.Result {
                         app.active_tab = i;
                     }
                 }
-                // Language switch.
+                // Language switch (cycles through all configured languages).
                 {
-                    const lang_label: []const u8 = if (i18n.isEn()) "text" else "english";
+                    const next_lang = i18n.nextLang();
+                    const lang_label = i18n.t(i18n.langKey(next_lang));
                     if (i18n.button(@src(), lang_label, .{}, .{ .id_extra = 900, .gravity_y = 0.5, .margin = .{ .x = 4 } })) {
-                        const to_en = !i18n.isEn();
-                        i18n.setLang(if (to_en) .en else .zh);
-                        app.config.language_en = to_en;
+                        i18n.setLang(next_lang);
+                        app.config.language = next_lang;
                         app.saveConfigNow();
                         dvui.currentWindow().title(i18n.t("league_director_zig_dvui"));
                     }

@@ -68,6 +68,28 @@ pub fn homeDir(gpa: std.mem.Allocator, env: *const std.process.Environ.Map) ![]u
     return gpa.dupe(u8, ".");
 }
 
+pub const Language = enum { zh, en, ko, ja, zh_hant };
+
+pub fn parseLanguage(text: []const u8) Language {
+    if (std.ascii.eqlIgnoreCase(text, "en")) return .en;
+    if (std.ascii.eqlIgnoreCase(text, "ko") or std.ascii.eqlIgnoreCase(text, "kr")) return .ko;
+    if (std.ascii.eqlIgnoreCase(text, "ja") or std.ascii.eqlIgnoreCase(text, "jp")) return .ja;
+    if (std.ascii.eqlIgnoreCase(text, "zh-Hant") or std.ascii.eqlIgnoreCase(text, "zh_Hant") or
+        std.ascii.eqlIgnoreCase(text, "zh-TW") or std.ascii.eqlIgnoreCase(text, "zh-HK") or
+        std.ascii.eqlIgnoreCase(text, "tw") or std.ascii.eqlIgnoreCase(text, "hant")) return .zh_hant;
+    return .zh;
+}
+
+pub fn languageCode(lang: Language) []const u8 {
+    return switch (lang) {
+        .zh => "zh",
+        .en => "en",
+        .ko => "ko",
+        .ja => "ja",
+        .zh_hant => "zh-Hant",
+    };
+}
+
 pub const Config = struct {
     gpa: std.mem.Allocator,
     path: []u8,
@@ -77,7 +99,7 @@ pub const Config = struct {
     visibility: [model.Render.field_count]?bool = @splat(null),
     manual_game_configs: std.ArrayList([]u8) = .empty,
     active_tab: usize = 0,
-    language_en: bool = false,
+    language: Language = .zh,
 
     pub fn init(gpa: std.mem.Allocator, io: Io, home: []const u8) !Config {
         var self = Config{
@@ -110,7 +132,7 @@ pub const Config = struct {
         const obj = root.object;
 
         if (obj.get("language")) |lv| {
-            if (lv == .string) self.language_en = std.ascii.eqlIgnoreCase(lv.string, "en");
+            if (lv == .string) self.language = parseLanguage(lv.string);
         }
 
         if (obj.get("bindings")) |bv| {
@@ -187,7 +209,7 @@ pub const Config = struct {
         try jw.beginObject();
 
         try jw.objectField("language");
-        try jw.write(if (self.language_en) "en" else "zh");
+        try jw.write(languageCode(self.language));
 
         try jw.objectField("bindings");
         try jw.beginObject();

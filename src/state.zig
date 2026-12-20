@@ -161,7 +161,7 @@ pub const App = struct {
         var config = try settings.Config.init(gpa, io, home);
         errdefer config.deinit();
         config.load(io, home);
-        i18n.setLang(if (config.language_en) .en else .zh);
+        i18n.setLang(config.language);
 
         const seq_dir_owned: []u8 = if (config.sequence_dir) |d|
             try gpa.dupe(u8, d)

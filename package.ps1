@@ -42,10 +42,11 @@ Copy-Item (Join-Path $root 'LICENSE') (Join-Path $distDir 'LICENSE') -Force
 Copy-Item (Join-Path $root 'README.md') (Join-Path $distDir 'README.md') -Force
 
 $docsDir = Join-Path $distDir 'docs'
-New-Item -ItemType Directory -Force -Path $docsDir | Out-Null
-if (Test-Path (Join-Path $root 'docs\screenshot.png')) {
-    Copy-Item (Join-Path $root 'docs\screenshot.png') (Join-Path $docsDir 'screenshot.png') -Force
-    Copy-Item (Join-Path $root 'docs\screenshot.png') (Join-Path $distDir 'screenshot.png') -Force
+if (Test-Path (Join-Path $root 'docs')) {
+    Copy-Item (Join-Path $root 'docs') $docsDir -Recurse -Force
+    if (Test-Path (Join-Path $root 'docs\screenshot.png')) {
+        Copy-Item (Join-Path $root 'docs\screenshot.png') (Join-Path $distDir 'screenshot.png') -Force
+    }
 }
 
 Remove-Item $zipPath -Force -ErrorAction SilentlyContinue

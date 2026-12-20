@@ -1,15 +1,35 @@
 # League Director (Zig + dvui)
 
-《英雄联盟》回放导演工具（League Director）的 Zig + dvui 原生重写版本。用于在《英雄联盟》回放或观战过程中控制回放镜头、渲染设置、可见性与粒子效果，编辑和播放相机关键帧序列，以及录制回放视频。程序使用 SDL2 作为窗口与图形后端，直接通过《英雄联盟》客户端提供的本地回放 API（`https://127.0.0.1:2999/replay/*`）工作。
+A native Zig + dvui rewrite of League Director for League of Legends. It controls the replay camera, rendering settings, visibility, particle effects, camera keyframe sequences, and replay video recording. The application uses SDL2 as its window and graphics backend and works directly with the local replay API exposed by the League of Legends client (`https://127.0.0.1:2999/replay/*`).
 
-界面语言与文案由 `resources/lang/zh.json` 和 `resources/lang/en.json` 配置文件提供，可在程序内切换中英文。
+## Supported Languages
+
+The UI text is loaded from JSON files in `resources/lang/`. Switch languages from the top bar or the connect screen; the selected language is saved in the user config. The CJK font is bundled inside the executable, so no font installation is required.
+
+- Simplified Chinese: `resources/lang/zh.json`
+- English: `resources/lang/en.json`
+- Korean: `resources/lang/ko.json`
+- Japanese: `resources/lang/ja.json`
+- Traditional Chinese: `resources/lang/zh-Hant.json`
+
+![Supported Languages](docs/languages.png)
 
 ![League Director](docs/screenshot.png)
 
-## 许可与致谢
+## Packaging (Windows)
 
-- 本项目遵循 Apache License 2.0，见 [LICENSE](LICENSE)。
-- 原版 League Director 由 Riot Games 开发，版权归 Riot Games 所有；本项目的界面布局、动作命名与部分资源来自 [Riot Games League Director](https://github.com/riotgames/leaguedirector) 及其中文汉化仓库 [oarinv/LeagueDirector-SimplifiedChinese](https://github.com/oarinv/LeagueDirector-SimplifiedChinese)。使用时请保留原作者的版权信息与 LICENSE。
-- 内嵌中文字体为 Noto Sans SC 子集，遵循 SIL Open Font License 1.1，见 `resources/fonts/OFL.txt`（`src/assets/OFL.txt`）。
-- GUI 框架：[dvui](https://github.com/david-vanderson/dvui)（MIT License）。
-- 天空盒资源与图标等来自原版 League Director 项目，相关版权归 Riot Games 所有，见 `resources/skyboxes/LICENSE`。
+Run the packaging script to build the ReleaseSafe binary and create the distribution folder and zip package:
+
+```powershell
+.\package.ps1
+```
+
+The script embeds the application icon into `league-director.exe` and writes the output to `dist\LeagueDirector-Windows-x64` and `dist\LeagueDirector-Windows-x64.zip`.
+
+## License & Acknowledgements
+
+- This project is licensed under the Apache License 2.0. See [LICENSE](LICENSE).
+- The original League Director was developed by Riot Games and is copyright Riot Games. The UI layout, action naming, and some assets in this project are based on [Riot Games League Director](https://github.com/riotgames/leaguedirector) and the Simplified Chinese repository [oarinv/LeagueDirector-SimplifiedChinese](https://github.com/oarinv/LeagueDirector-SimplifiedChinese). Please retain the original copyright notices and LICENSE when using this project.
+- The embedded CJK font is a subset of Noto Sans CJK and is licensed under the SIL Open Font License 1.1. See `resources/fonts/OFL.txt` (`src/assets/OFL.txt`).
+- GUI framework: [dvui](https://github.com/david-vanderson/dvui) (MIT License).
+- Skybox assets, icons, and other original material come from the original League Director project; their copyright belongs to Riot Games. See `resources/skyboxes/LICENSE`.

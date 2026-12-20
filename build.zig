@@ -21,7 +21,7 @@ pub fn build(b: *std.Build) !void {
     });
     if (target.result.os.tag == .windows) {
         mod.linkSystemLibrary("ws2_32", .{});
-        // 将图标资源编译进 Windows 可执行文件，使资源管理器显示程序图标。
+        // Embed the icon resource into the Windows executable so Explorer shows the app icon.
         mod.addWin32ResourceFile(.{
             .file = b.path("resources/icon.rc"),
             .include_paths = &.{b.path("resources")},
@@ -33,7 +33,7 @@ pub fn build(b: *std.Build) !void {
         .root_module = mod,
     });
     if (target.result.os.tag == .windows) {
-        // GUI 子系统：启动时不创建控制台窗口。
+        // GUI subsystem: do not open a console window on startup.
         exe.subsystem = .windows;
     }
     b.installArtifact(exe);

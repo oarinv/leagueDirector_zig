@@ -3,20 +3,26 @@ const dvui = @import("dvui");
 const Io = std.Io;
 const settings = @import("settings.zig");
 
-pub const Lang = enum { zh, en };
+pub const Lang = settings.Language;
 
 var current: Lang = .zh;
 var base_allocator: std.mem.Allocator = std.heap.page_allocator;
 var arena: ?std.heap.ArenaAllocator = null;
 var zh_map: std.StringHashMapUnmanaged([]const u8) = .empty;
 var en_map: std.StringHashMapUnmanaged([]const u8) = .empty;
+var ko_map: std.StringHashMapUnmanaged([]const u8) = .empty;
+var ja_map: std.StringHashMapUnmanaged([]const u8) = .empty;
+var hant_map: std.StringHashMapUnmanaged([]const u8) = .empty;
 
-/// Load UI language tables from resources/lang/{zh,en}.json.
+/// Load UI language tables from resources/lang/*.json.
 pub fn init(allocator: std.mem.Allocator, io: Io) void {
     base_allocator = allocator;
     arena = std.heap.ArenaAllocator.init(allocator);
     loadMap(&zh_map, io, "lang/zh.json");
     loadMap(&en_map, io, "lang/en.json");
+    loadMap(&ko_map, io, "lang/ko.json");
+    loadMap(&ja_map, io, "lang/ja.json");
+    loadMap(&hant_map, io, "lang/zh-Hant.json");
 }
 
 pub fn deinit() void {
@@ -24,6 +30,9 @@ pub fn deinit() void {
     arena = null;
     zh_map = .empty;
     en_map = .empty;
+    ko_map = .empty;
+    ja_map = .empty;
+    hant_map = .empty;
 }
 
 fn loadMap(map: *std.StringHashMapUnmanaged([]const u8), io: Io, rel: []const u8) void {
@@ -45,19 +54,39 @@ pub fn setLang(lang: Lang) void {
     current = lang;
 }
 
-pub fn isEn() bool {
-    return current == .en;
+fn mapFor(lang: Lang) *std.StringHashMapUnmanaged([]const u8) {
+    return switch (lang) {
+        .zh => &zh_map,
+        .en => &en_map,
+        .ko => &ko_map,
+        .ja => &ja_map,
+        .zh_hant => &hant_map,
+    };
+}
+
+pub fn nextLang() Lang {
+    const order = [_]Lang{ .zh, .en, .ko, .ja, .zh_hant };
+    for (order, 0..) |lang, i| {
+        if (lang == current) return order[(i + 1) % order.len];
+    }
+    return .zh;
+}
+
+pub fn langKey(lang: Lang) []const u8 {
+    return switch (lang) {
+        .zh => "text",
+        .en => "english",
+        .ko => "korean",
+        .ja => "japanese",
+        .zh_hant => "traditional_chinese",
+    };
 }
 
 /// Translate a language key using the loaded configuration.
 pub fn tr(key: []const u8) []const u8 {
-    if (current == .en) {
-        if (en_map.get(key)) |v| return v;
-        if (zh_map.get(key)) |v| return v;
-    } else {
-        if (zh_map.get(key)) |v| return v;
-        if (en_map.get(key)) |v| return v;
-    }
+    if (mapFor(current).get(key)) |v| return v;
+    if (mapFor(.en).get(key)) |v| return v;
+    if (zh_map.get(key)) |v| return v;
     return key;
 }
 

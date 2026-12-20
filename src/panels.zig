@@ -483,12 +483,15 @@ pub fn connectPanel(app: *state.App) void {
         if (i18n.button(@src(), "view_replay_api_docs", .{}, .{ .id_extra = 2 })) {
             _ = dvui.openURL(.{ .url = "https://developer.riotgames.com/replay-apis.html" });
         }
-        if (i18n.button(@src(), if (i18n.isEn()) "text" else "english", .{}, .{ .id_extra = 3 })) {
-            const to_en = !i18n.isEn();
-            i18n.setLang(if (to_en) .en else .zh);
-            app.config.language_en = to_en;
-            app.saveConfigNow();
-            dvui.currentWindow().title(i18n.t("league_director_zig_dvui"));
+        {
+            const next_lang = i18n.nextLang();
+            const lang_label = i18n.t(i18n.langKey(next_lang));
+            if (i18n.button(@src(), lang_label, .{}, .{ .id_extra = 3 })) {
+                i18n.setLang(next_lang);
+                app.config.language = next_lang;
+                app.saveConfigNow();
+                dvui.currentWindow().title(i18n.t("league_director_zig_dvui"));
+            }
         }
     }
     i18n.label(@src(), "first_make_sure_the_game_has_replay_api_enabled_using_the_ch", .{}, .{ .margin = .{ .y = 2 } });
