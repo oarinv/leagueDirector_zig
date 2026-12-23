@@ -33,8 +33,8 @@
     // internet connectivity.
     .dependencies = .{
         .dvui = .{
-            .url = "git+https://github.com/david-vanderson/dvui.git?ref=main#9b3b721599987afaf1581daf61f66afdc90f4ad4",
-            .hash = "dvui-0.6.0-dev-AQFJmR85BAGO2fOE_uN3PVCwCIQAL7UULn_Ldel2x7FG",
+            .url = "git+https://github.com/david-vanderson/dvui.git?ref=main#29ed7609d3e699ab6f4b8cc04495116d732f2ad2",
+            .hash = "dvui-0.6.0-dev-AQFJmQFBBAHdpKAuZbWvO6brhCEun4jVZb4MiW_iuCiu",
         },
     },
     .paths = .{
